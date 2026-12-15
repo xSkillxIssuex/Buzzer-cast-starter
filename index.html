@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Buzzer Cast</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; background: #111318; color: #f5f6fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+    main { width: min(100%, 620px); padding: 28px; border: 1px solid #303440; border-radius: 18px; background: #1a1d25; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+    h1 { margin: 0; font-size: 30px; }
+    p { line-height: 1.5; color: #c3c7d2; }
+    label { display: block; margin: 20px 0 8px; font-weight: 650; }
+    input, select { display: block; width: 100%; padding: 12px 14px; border: 1px solid #444a58; border-radius: 10px; background: #101218; color: inherit; font: inherit; }
+    button { margin-top: 20px; padding: 12px 18px; border: 0; border-radius: 10px; background: #7aa7ff; color: #111318; font: inherit; font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: wait; }
+    google-cast-launcher { width: 44px; height: 44px; --connected-color: #7aa7ff; --disconnected-color: #f5f6fa; }
+    #status { min-height: 1.5em; margin-top: 18px; color: #c3c7d2; }
+    .hint { font-size: 14px; }
+    @media (max-width: 520px) { main { padding: 22px; } }
+  </style>
+  <script>
+    const DEFAULT_CAST_APP_ID = '7441D25C';
+
+    window.__onGCastApiAvailable = function(isAvailable) {
+      const status = document.getElementById('status');
+      if (!isAvailable) {
+        status.textContent = 'Google Cast is unavailable. Open this page in Chrome on a Cast-enabled network.';
+        return;
+      }
+      cast.framework.CastContext.getInstance().setOptions({
+        receiverApplicationId: DEFAULT_CAST_APP_ID,
+        autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
+      });
+      document.getElementById('cast-button').disabled = false;
+      status.textContent = 'Ready. Choose a Cast device, then send a media URL.';
+    };
+  </script>
+  <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Buzzer</h1>
+        <p>Send a network-accessible video URL to your Cast device.</p>
+      </div>
+      <google-cast-launcher id="cast-launcher" aria-label="Choose a Cast device"></google-cast-launcher>
+    </header>
+
+    <form id="cast-form">
+      <label for="media-url">Direct media URL</label>
+      <input id="media-url" type="url" placeholder="https://example.com/video.mp4" required autocomplete="url">
+
+      <label for="media-type">Media type</label>
+      <select id="media-type">
+        <option value="video/mp4">MP4 video (H.264)</option>
+        <option value="video/webm">WebM video</option>
+        <option value="application/vnd.apple.mpegurl">HLS stream</option>
+      </select>
+
+      <label for="media-title">Title (optional)</label>
+      <input id="media-title" type="text" placeholder="Video title">
+
+      <button id="cast-button" type="submit" disabled>Cast this video</button>
+      <div id="status" role="status" aria-live="polite">Loading Google Cast…</div>
+    </form>
+
+    <p class="hint">The Chromecast must be able to reach the URL directly. A file path on this computer or a browser-only local file URL will not work.</p>
+  </main>
+
+  <script>
+    document.getElementById('cast-form').addEventListener('submit', async function(event) {
+      event.preventDefault();
+      const status = document.getElementById('status');
+      const button = document.getElementById('cast-button');
+      const url = document.getElementById('media-url').value.trim();
+      const type = document.getElementById('media-type').value;
+      const title = document.getElementById('media-title').value.trim() || 'Buzzer';
+
+      if (!url) {
+        status.textContent = 'Enter a direct media URL first.';
+        return;
+      }
+
+      button.disabled = true;
+      try {
+        const context = cast.framework.CastContext.getInstance();
+        let session = context.getCurrentSession();
+        if (!session) {
+          status.textContent = 'Choose your Chromecast in the Cast picker…';
+          await context.requestSession();
+          session = context.getCurrentSession();
+        }
+        if (!session) {
+          throw new Error('No Cast session is active.');
+        }
+
+        const mediaInfo = new chrome.cast.media.MediaInfo(url, type);
+        mediaInfo.streamType = chrome.cast.media.StreamType.BUFFERED;
+        const metadata = new chrome.cast.media.GenericMediaMetadata();
+        metadata.title = title;
+        mediaInfo.metadata = metadata;
+
+        const request = new chrome.cast.media.LoadRequest(mediaInfo);
+        request.autoplay = true;
+        await session.loadMedia(request);
+        status.textContent = 'Sent to your Cast device.';
+      } catch (error) {
+        status.textContent = 'Could not cast that URL. Check that the device can reach it and supports its format.';
+        console.error(error);
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
